@@ -1092,9 +1092,10 @@ class ExtractWorker(QObject):
 
 
 class RunTab(QWidget):
-    def __init__(self, state, parent=None):
+    def __init__(self, state, parent=None, beforeStart=None):
         super().__init__(parent)
         self.state = state
+        self._beforeStart = beforeStart
         self._thread = None
         self._worker = None
         self._stopEvent = threading.Event()
@@ -1211,6 +1212,8 @@ class RunTab(QWidget):
         self._refreshDeviceStatus()
 
     def _start(self):
+        if self._beforeStart is not None:
+            self._beforeStart()
         plates = self.state.get('plates', [])
         if not plates:
             self.logText.append('ERROR: No plates selected. Go to Setup tab.')
@@ -1248,6 +1251,8 @@ class RunTab(QWidget):
         self.stopBtn.setEnabled(False)
 
     def _extract(self, clearLog=True):
+        if self._beforeStart is not None:
+            self._beforeStart()
         outputRoot = self.state.get('outputDir', '')
         if not outputRoot or not os.path.isdir(outputRoot):
             self.logText.append('ERROR: Set an output directory in the Setup tab first.')
