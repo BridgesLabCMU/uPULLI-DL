@@ -1,6 +1,8 @@
 import json
 from PySide6.QtCore import QObject, Signal
 
+from .buildinfo import buildRecord
+
 
 def _migrateConditions(conditions):
     """Drop pre-per-plate conditions dicts.
@@ -19,6 +21,8 @@ def _migrateConditions(conditions):
 
 DEFAULTS = {
     'rootDir':          '',
+    'outputDir':        '',
+    'lastBrowseDir':    '',
     'plates':           [],
     'blockDiam':        101,
     'fixedThresh':      0.04,
@@ -79,13 +83,17 @@ class AppState(QObject):
         return dict(self._data)
 
     def from_dict(self, d):
-        # Only accept keys we know about — silently drops renamed/removed
-        # fields from older configs (e.g. 'suffixObjective' → 'plateMeta').
+        # Only accept keys we know about — drops renamed/removed fields from
+        # older configs (e.g. 'suffixObjective' → 'plateMeta'). Return dropped
+        # non-metadata keys so callers can warn instead of silently resetting
+        # to DEFAULTS.
         accepted = {k: v for k, v in d.items() if k in DEFAULTS}
+        dropped = sorted(k for k in d if k not in DEFAULTS and not str(k).startswith('_'))
         if 'conditions' in accepted:
             accepted['conditions'] = _migrateConditions(accepted['conditions'])
         self._data.update(accepted)
         self.changed.emit()
+        return dropped
 
     def cache_get(self, key, default=None):
         return self._cache.get(key, default)
@@ -100,9 +108,10 @@ class AppState(QObject):
             self._cache.pop(key, None)
 
     def save(self, path):
+        payload = {**self.to_dict(), '_pipelineVersion': buildRecord()}
         with open(path, 'w') as f:
-            json.dump(self.to_dict(), f, indent=2)
+            json.dump(payload, f, indent=2)
 
     def load(self, path):
         with open(path, 'r') as f:
-            self.from_dict(json.load(f))
+            return self.from_dict(json.load(f))

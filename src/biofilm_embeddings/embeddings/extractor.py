@@ -10,6 +10,7 @@ When every batch is on disk, `consolidate()` merges them into a single
 """
 
 import hashlib
+import json
 import os
 import shutil
 from pathlib import Path
@@ -72,6 +73,17 @@ def indexToFrame(index):
     return pd.DataFrame(index)
 
 
+def _atomicTorchSave(obj, finalPath):
+    """Write a torch file via .tmp + fsync + os.replace so CIFS flushes before rename."""
+    finalPath = Path(finalPath)
+    tmpPath = Path(f'{finalPath}.tmp')
+    with open(tmpPath, 'wb') as fh:
+        torch.save(obj, fh)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmpPath, finalPath)
+
+
 def resolveProcessedPath(indexDir, stored):
     """Resolve a `processed` path from index.csv, CONFINED to the index dir.
 
@@ -90,13 +102,19 @@ def resolveProcessedPath(indexDir, stored):
     read. So the stored value is always reduced to its basename and resolved
     inside `indexDir`; anything escaping that directory resolves to ''.
 
+    Normalises Windows backslashes before taking the basename so Windows-written
+    index.csv files resolve cleanly on Linux while keeping confinement intact.
+
     This is behaviour-preserving for real trees: `_processed.tif` always lives
     beside the index.csv that references it, in the same processedImages/ dir.
     """
     if not stored:
         return ''
+    name = os.path.basename(str(stored).replace('\\', '/'))
+    if not name or name in ('.', '..'):
+        return ''
     indexDir = os.path.realpath(indexDir)
-    cand = os.path.realpath(os.path.join(indexDir, os.path.basename(stored)))
+    cand = os.path.realpath(os.path.join(indexDir, name))
     if os.path.commonpath([cand, indexDir]) != indexDir:
         return ''
     return cand if os.path.exists(cand) else ''
@@ -289,14 +307,11 @@ def _extractFeatures(model, dataset, batchDir, params, device, progressFn,
                 patches = patches.view(B, T, gridSize * gridSize, -1).cpu()
                 saveDict['patches'] = patches
 
-            # Atomic write: torch.save to .tmp, then os.replace. A kill
+            # Atomic write: torch.save + fsync to .tmp, then os.replace. A kill
             # mid-write leaves a .tmp on disk that _completedBatches ignores,
-            # so the next run cleanly redoes that batch instead of trying
-            # to torch.load a truncated file.
+            # and fsync prevents CIFS block-boundary truncation before rename.
             finalPath = batchDir / f'batch_{batchIdx:04d}.pt'
-            tmpPath = batchDir / f'batch_{batchIdx:04d}.pt.tmp'
-            torch.save(saveDict, tmpPath)
-            os.replace(tmpPath, finalPath)
+            _atomicTorchSave(saveDict, finalPath)
             progressFn(f'  batch {batchIdx + 1}/{totalBatches} done')
             batchProgressFn(batchIdx + 1, totalBatches)
 
@@ -498,7 +513,17 @@ def extractAll(
     cache['indexFormat'] = _INDEX_FORMAT
     cache['gridSize']    = gridSize
     cache['model']       = modelName
-    torch.save(cache, cachePath)
+    _atomicTorchSave(cache, cachePath)
+
+    # Record phase-2 extraction parameters + package provenance beside the cache
+    from ..gui.buildinfo import buildRecord
+    runParamsPath = embedDir / 'run_params.json'
+    runParamsPayload = {
+        **embeddingParams,
+        'nWells': len(rows),
+        '_pipelineVersion': buildRecord(),
+    }
+    runParamsPath.write_text(json.dumps(runParamsPayload, indent=2))
 
     shutil.rmtree(batchDir)
 

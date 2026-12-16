@@ -100,6 +100,7 @@ class ParametersTab(QWidget):
         self.blockDiam = QSpinBox()
         self.blockDiam.setRange(11, 501)
         self.blockDiam.setSingleStep(2)
+        self.blockDiam.setKeyboardTracking(False)
         self.blockDiam.setValue(self.state.get('blockDiam', 101))
         preprocForm.addRow('Block diameter (odd):', self.blockDiam)
 
@@ -483,6 +484,39 @@ class ParametersTab(QWidget):
         self.dustCorrection.setChecked(p.get('dustCorrection', self.state.get('dustCorrection', True)))
         for w in [self.blockDiam, self.fixedThresh, self.dustCorrection]:
             w.blockSignals(False)
+        self.commitPendingEdits()
+
+    def commitPendingEdits(self):
+        """Flush any uncommitted spinbox/line-edit text into AppState."""
+        for spin in (
+            self.blockDiam, self.fixedThresh, self.fftStride, self.downsample,
+            self.shiftThresh, self.workers, self.imageSize, self.patchGridSize,
+            self.extractionWellBatch, self.extractionWorkers,
+        ):
+            spin.interpretText()
+        if self.blockDiam.value() % 2 == 0:
+            self.blockDiam.setValue(self.blockDiam.value() + 1)
+
+        updates = {
+            'blockDiam': self.blockDiam.value(),
+            'fixedThresh': self.fixedThresh.value(),
+            'dustCorrection': self.dustCorrection.isChecked(),
+            'fftStride': self.fftStride.value(),
+            'downsample': self.downsample.value(),
+            'shiftThresh': self.shiftThresh.value(),
+            'workers': self.workers.value(),
+            'dinov2Model': self.dinov2Model.currentText(),
+            'imageSize': self.imageSize.value(),
+            'extractCls': self.extractCls.isChecked(),
+            'extractPatches': self.extractPatches.isChecked(),
+            'patchGridSize': self.patchGridSize.value(),
+            'extractionWellBatch': self.extractionWellBatch.value(),
+            'extractionWorkers': self.extractionWorkers.value(),
+            'nasMirrorDir': self.nasMirrorDir.text().strip(),
+        }
+        for k, v in updates.items():
+            if self.state.get(k) != v:
+                self.state.set(k, v)
 
     def _deleteMagOverride(self):
         mag = self.magOverrideCombo.currentData()
