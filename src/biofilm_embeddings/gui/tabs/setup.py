@@ -300,10 +300,19 @@ class SetupTab(QWidget):
                 allMags.update(meta.keys())
 
             if plateMeta:
-                probed = len(plateMeta)
+                withMeta = sum(
+                    1 for meta in plateMeta.values()
+                    if any(
+                        m.get('pxToUm') is not None or m.get('objective') is not None
+                        for m in meta.values()
+                    )
+                )
                 total = len(plates)
+                if withMeta > 0:
+                    return (plateMeta, allMags,
+                            f'metadata read on {withMeta}/{total} plate' + ('s' if total != 1 else ''))
                 return (plateMeta, allMags,
-                        f'metadata read on {probed}/{total} plate' + ('s' if total != 1 else ''))
+                        'suffixes from filenames (no TIFF scale metadata)')
 
             # Fallback: plate directory names containing "4x", "10x", etc.
             # Only reached if no plate had readable Cytation metadata.
@@ -343,8 +352,9 @@ class SetupTab(QWidget):
             self.mag_list.blockSignals(True)
             self.mag_list.clear()
             for mag in sorted(all_mags):
-                label = suffixLabels.get(mag) or self.MAG_SUFFIXES.get(mag, '?')
-                item = QListWidgetItem(f'{label} ({mag})')
+                label = suffixLabels.get(mag)
+                text = f'{label} ({mag})' if label else f'{mag} (uncalibrated)'
+                item = QListWidgetItem(text)
                 item.setData(Qt.UserRole, mag)
                 item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
                 item.setCheckState(Qt.Checked if mag in saved else Qt.Unchecked)
