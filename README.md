@@ -299,7 +299,9 @@ Six tabs, worked through roughly left to right.
 
 ### Parameters tab
 
-Preprocessing settings (block diameter, threshold, dust correction) behave exactly as in biofilm-processing. The section that's specific to this app is **DINOv2**:
+Preprocessing settings (block diameter, threshold, dust correction) behave exactly as in biofilm-processing. **Exclude first frame** drops the first image of every well before any processing (e.g. condensation), so frame 0 in every output, including the embeddings, is the second image. **Reference frames (biomass)** sets how many of the earliest frames are averaged as the OD reference (default 5); it does not affect the embeddings. Use the same first-frame setting for every plate you embed together.
+
+The section that's specific to this app is **DINOv2**:
 
 | Setting | Default | What it does |
 |---|---|---|
